@@ -68,6 +68,16 @@
             "area_id": "Area",
             "test": "Test before saving"
           }
+        },
+        "learn_rf": {
+          "title": "Radio frequency",
+          "description": "If the frequency is printed on the remote or in its manual, enter it to skip the scan. This helps with remotes that only send a short burst, such as many gas fire remotes. Leave it empty to scan.",
+          "data": {
+            "frequency": "Frequency"
+          },
+          "data_description": {
+            "frequency": "Usually 433.92 MHz, sometimes 315 MHz or 868 MHz."
+          }
         }
       },
       "progress": {
@@ -102,6 +112,38 @@
     "incompatible_library": {
       "title": "An incompatible Broadlink library is loaded",
       "description": "Broadlink Commands needs the asynchronous `python-broadlink>=1.0.6` library, but Home Assistant is loading incompatible code from the old `broadlink` package or an incomplete installation.\n\nUpdating HACS cannot replace an already loaded Python module. Follow the [recovery instructions]({documentation_url}) for your installation, then restart Home Assistant. Your saved commands and entities do not need to be removed."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Commands",
+        "menu_options": {
+          "export_commands": "Export commands",
+          "import_commands": "Import commands"
+        }
+      },
+      "export_commands": {
+        "title": "Export commands",
+        "description": "The {count} command(s) on this device, as YAML. Copy the text and keep it as a backup, or import it on another Broadlink device.",
+        "data": {
+          "commands": "Commands"
+        }
+      },
+      "import_commands": {
+        "title": "Import commands",
+        "description": "Paste YAML exported from this or another Broadlink device. Each command becomes a new button. Commands with the same name and code are skipped. {error}",
+        "data": {
+          "commands": "Commands"
+        }
+      }
+    },
+    "error": {
+      "invalid_import": "This is not a valid command list."
+    },
+    "abort": {
+      "exported": "Done.",
+      "imported": "Added {added} command(s). Skipped {skipped} already present and {unsupported} radio frequency command(s) this device cannot send."
     }
   }
 }

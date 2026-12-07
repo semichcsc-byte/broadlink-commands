@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
+from typing import Any
 
 from broadlink.device import Device
 from broadlink.exceptions import BroadlinkException
-from homeassistant.config_entries import ConfigEntry
+from homeassistant.config_entries import ConfigEntry, ConfigEntryState
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.exceptions import ConfigEntryError, ConfigEntryNotReady
@@ -61,6 +63,7 @@ class BroadlinkRuntime:
     host: str
     mac: str
     devtype: int
+    loaded: Any = None
 
     def connect(self) -> AbstractAsyncContextManager[Device]:
         """Authenticate fresh; sessions expire and the device may have rebooted."""
@@ -91,6 +94,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: BroadlinkConfigEntry) ->
     except (OSError, BroadlinkException) as err:
         raise ConfigEntryNotReady(f"Cannot reach {runtime.host}") from err
 
+    runtime.loaded = _snapshot(entry)
     entry.runtime_data = runtime
 
     # Owned by the config entry rather than by a command, so that adding a command
@@ -119,6 +123,27 @@ async def async_unload_entry(hass: HomeAssistant, entry: BroadlinkConfigEntry) -
     return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
 
 
+def _snapshot(entry: BroadlinkConfigEntry) -> Any:
+    return (
+        entry.title,
+        dict(entry.data),
+        [(sid, sub.title, dict(sub.data)) for sid, sub in entry.subentries.items()],
+    )
+
+
 async def _async_reload(hass: HomeAssistant, entry: BroadlinkConfigEntry) -> None:
-    """Adding or removing a command changes which buttons should exist."""
-    await hass.config_entries.async_reload(entry.entry_id)
+    """Adding or removing a command changes which buttons should exist.
+
+    An import adds many commands at once and each one queues this listener;
+    serialising them and skipping when nothing changed reloads only once.
+    """
+    # Listeners start eagerly, mid-import; yield so every command is in place.
+    await asyncio.sleep(0)
+    locks: dict[str, asyncio.Lock] = hass.data.setdefault(DOMAIN, {})
+    async with locks.setdefault(entry.entry_id, asyncio.Lock()):
+        if (
+            entry.state is ConfigEntryState.LOADED
+            and entry.runtime_data.loaded == _snapshot(entry)
+        ):
+            return
+        await hass.config_entries.async_reload(entry.entry_id)

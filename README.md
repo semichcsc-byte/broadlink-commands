@@ -87,10 +87,12 @@ On the integration's page, press **Learn a command**.
 **Infrared** — press the button on your remote once, when asked.
 
 **Radio frequency** — available only on RM pro and RM4 pro. The first RF command
-takes two steps, because the device
-has to find the frequency first. Hold the button down until the step finishes,
-then release it and press it once. Later RF commands on the same device reuse that
-frequency, so they are a single press.
+asks for the frequency. If it is printed on the remote or in its manual, enter it
+and press the button once. Otherwise leave it empty and the device scans for it:
+hold the button down until the step finishes, then release it and press it once.
+Entering the frequency helps with remotes that only send a short burst, such as
+many gas fire remotes, which the scan can miss. Later RF commands on the same
+device reuse that frequency, so they are a single press.
 
 Then name the command and choose an area. Tick **Test before saving** to fire the
 code and check it does the right thing; nothing is saved until you leave that box
@@ -105,6 +107,30 @@ Open the command from the integration's page.
 Renaming it or moving it to another area keeps the same entity, so dashboards,
 automations and scripts carry on working. Tick **Learn the code again** to
 recapture the code and keep everything else.
+
+## Export and import commands
+
+Open the integration's page and press **Configure** on the device.
+
+**Export commands** shows every command on that device as YAML: name, type, area,
+RF frequency and the code itself. Copy it as a backup, or to move the commands to
+another Broadlink.
+
+**Import commands** takes that YAML, from this device or another one, and adds
+each command as a new button. Areas are matched by name. A command with the same
+name and code as one already on the device is skipped, so importing twice is safe.
+
+```yaml
+commands:
+  - name: TV Power
+    type: ir
+    area: Living room
+    code: 26004800...
+  - name: Gate
+    type: rf
+    frequency: 433.92
+    code: b2003400...
+```
 
 ## If something does not work
 

@@ -17,12 +17,13 @@ from homeassistant.config_entries import (
     ConfigFlowResult,
     ConfigSubentry,
     ConfigSubentryFlow,
+    OptionsFlow,
     SubentryFlowResult,
 )
 from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er, selector
 
-from . import async_check_library, device as bl
+from . import async_check_library, device as bl, transfer
 from .const import (
     CODE_TYPE_IR,
     CODE_TYPE_RF,
@@ -43,6 +44,9 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 MANUAL = "manual"
+CONF_COMMANDS = "commands"
+
+TEXT_AREA = selector.TextSelector(selector.TextSelectorConfig(multiline=True))
 
 FREQUENCY = selector.NumberSelector(
     selector.NumberSelectorConfig(
@@ -74,6 +78,11 @@ class BroadlinkCommandsConfigFlow(ConfigFlow, domain=DOMAIN):
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
         return {SUBENTRY_TYPE_COMMAND: CommandSubentryFlowHandler}
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: ConfigEntry) -> OptionsFlow:
+        return TransferOptionsFlow()
 
     async def async_step_user(
         self, user_input: dict[str, Any] | None = None
@@ -157,6 +166,65 @@ class BroadlinkCommandsConfigFlow(ConfigFlow, domain=DOMAIN):
                 CONF_DEVTYPE: info["devtype"],
                 CONF_MODEL: info["model"],
             },
+        )
+
+
+class TransferOptionsFlow(OptionsFlow):
+    """Copy commands out of, or into, this device as readable YAML."""
+
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_show_menu(
+            step_id="init", menu_options=["export_commands", "import_commands"]
+        )
+
+    async def async_step_export_commands(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        if user_input is not None:
+            return self.async_abort(reason="exported")
+        text = transfer.export_commands(self.hass, self.config_entry)
+        return self.async_show_form(
+            step_id="export_commands",
+            data_schema=vol.Schema(
+                {vol.Optional(CONF_COMMANDS, default=text): TEXT_AREA}
+            ),
+            description_placeholders={"count": str(len(self.config_entry.subentries))},
+        )
+
+    async def async_step_import_commands(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        errors: dict[str, str] = {}
+        placeholders = {"error": ""}
+        if user_input is not None:
+            try:
+                commands = transfer.parse_commands(user_input.get(CONF_COMMANDS, ""))
+            except transfer.InvalidImport as err:
+                errors["base"] = "invalid_import"
+                placeholders["error"] = str(err)
+            else:
+                data = self.config_entry.data
+                added, skipped, unsupported = transfer.import_commands(
+                    self.hass,
+                    self.config_entry,
+                    commands,
+                    bl.supports_rf(data[CONF_HOST], data[CONF_MAC], data[CONF_DEVTYPE]),
+                )
+                return self.async_abort(
+                    reason="imported",
+                    description_placeholders={
+                        "added": str(added),
+                        "skipped": str(skipped),
+                        "unsupported": str(unsupported),
+                    },
+                )
+        return self.async_show_form(
+            step_id="import_commands",
+            data_schema=vol.Schema({vol.Required(CONF_COMMANDS): TEXT_AREA}),
+            errors=errors,
+            description_placeholders=placeholders,
         )
 
 
@@ -312,12 +380,21 @@ class CommandSubentryFlowHandler(ConfigSubentryFlow):
     async def async_step_learn_rf(
         self, user_input: dict[str, Any] | None = None
     ) -> SubentryFlowResult:
-        """Skip the sweep when this device already found a frequency."""
+        """Skip the sweep when the frequency is already known."""
         if not self._supports_rf():
             return self.async_abort(reason="unsupported_rf")
         self._code_type = CODE_TYPE_RF
-        if self._frequency is None and not self._reconfiguring:
+        if user_input is not None:
+            self._frequency = _frequency(user_input)
+        elif self._frequency is None and not self._reconfiguring:
             self._frequency = self._known_frequency()
+            if self._frequency is None:
+                # Remotes that send very short bursts can defeat the sweep, so let
+                # a figure printed on the remote skip it.
+                return self.async_show_form(
+                    step_id="learn_rf",
+                    data_schema=vol.Schema({vol.Optional(CONF_FREQUENCY): FREQUENCY}),
+                )
         if self._frequency is not None:
             try:
                 async with self._device() as device:

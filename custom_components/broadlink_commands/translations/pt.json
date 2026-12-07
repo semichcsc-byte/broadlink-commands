@@ -37,15 +37,15 @@
       "step": {
         "reconfigure": {
           "title": "Editar comando",
-          "description": "Mudar o nome ou a divis\u00e3o mant\u00e9m a mesma entidade, portanto dashboards e automa\u00e7\u00f5es n\u00e3o s\u00e3o afectados. Marca Aprender de novo para substituir o c\u00f3digo mantendo o resto.",
+          "description": "Mudar o nome ou a divisão mantém a mesma entidade, portanto dashboards e automações não são afectados. Marca Aprender de novo para substituir o código mantendo o resto.",
           "data": {
             "name": "Nome",
-            "area_id": "Divis\u00e3o",
-            "frequency": "Frequ\u00eancia",
-            "relearn": "Aprender o c\u00f3digo de novo"
+            "area_id": "Divisão",
+            "frequency": "Frequência",
+            "relearn": "Aprender o código de novo"
           },
           "data_description": {
-            "frequency": "Encontrada por varredura, e normalmente n\u00e3o se mexe. Se o comando n\u00e3o funcionar, confirma o valor impresso no comando e corrige aqui, depois marca Aprender de novo. Apagar o campo faz nova varredura."
+            "frequency": "Encontrada por varredura, e normalmente não se mexe. Se o comando não funcionar, confirma o valor impresso no comando e corrige aqui, depois marca Aprender de novo. Apagar o campo faz nova varredura."
           }
         },
         "user": {
@@ -53,7 +53,7 @@
           "description": "Infravermelhos é o que usam televisões, ar condicionado e a maioria dos electrodomésticos. Radiofrequência é o que usam estores, toldos, portões e campainhas.",
           "menu_options": {
             "learn_ir": "Infravermelhos",
-            "learn_rf": "Radiofrequ\u00eancia"
+            "learn_rf": "Radiofrequência"
           }
         },
         "failed": {
@@ -67,6 +67,16 @@
             "name": "Nome",
             "area_id": "Divisão",
             "test": "Testar antes de guardar"
+          }
+        },
+        "learn_rf": {
+          "title": "Radiofrequência",
+          "description": "Se a frequência vier impressa no comando ou no manual, escreve-a para saltar a varredura. Ajuda com comandos que só enviam um sinal curto, como muitos comandos de lareiras a gás. Deixa vazio para fazer a varredura.",
+          "data": {
+            "frequency": "Frequência"
+          },
+          "data_description": {
+            "frequency": "Normalmente 433,92 MHz, às vezes 315 MHz ou 868 MHz."
           }
         }
       },
@@ -102,6 +112,38 @@
     "incompatible_library": {
       "title": "Está carregada uma biblioteca Broadlink incompatível",
       "description": "O Broadlink Commands precisa da biblioteca assíncrona `python-broadlink>=1.0.6`, mas o Home Assistant está a carregar código incompatível do antigo pacote `broadlink` ou de uma instalação incompleta.\n\nAtualizar no HACS não substitui um módulo Python já carregado. Segue as [instruções de recuperação]({documentation_url}) para a tua instalação e reinicia o Home Assistant. Não precisas de remover os comandos nem as entidades guardadas."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Comandos",
+        "menu_options": {
+          "export_commands": "Exportar comandos",
+          "import_commands": "Importar comandos"
+        }
+      },
+      "export_commands": {
+        "title": "Exportar comandos",
+        "description": "Os {count} comando(s) deste aparelho, em YAML. Copia o texto e guarda-o como cópia de segurança, ou importa-o noutro aparelho Broadlink.",
+        "data": {
+          "commands": "Comandos"
+        }
+      },
+      "import_commands": {
+        "title": "Importar comandos",
+        "description": "Cola o YAML exportado deste ou de outro aparelho Broadlink. Cada comando passa a ser um botão novo. Os comandos com o mesmo nome e código são ignorados. {error}",
+        "data": {
+          "commands": "Comandos"
+        }
+      }
+    },
+    "error": {
+      "invalid_import": "Isto não é uma lista de comandos válida."
+    },
+    "abort": {
+      "exported": "Feito.",
+      "imported": "{added} comando(s) adicionado(s). Ignorados: {skipped} já existentes e {unsupported} de radiofrequência que este aparelho não consegue enviar."
     }
   }
 }

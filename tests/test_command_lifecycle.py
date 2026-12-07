@@ -46,14 +46,19 @@ async def remote_entry(hass, enable_custom_integrations):
         device.set_lock.assert_not_called()
 
 
-async def start_learning(hass, entry, kind):
+async def start_learning(hass, entry, kind, frequency=None):
     result = await hass.config_entries.subentries.async_init(
         (entry.entry_id, "command"), context={"source": "user"}
     )
     assert result["type"] == "menu"
-    return await hass.config_entries.subentries.async_configure(
+    result = await hass.config_entries.subentries.async_configure(
         result["flow_id"], {"next_step_id": kind}
     )
+    if result["type"] == "form" and result["step_id"] == "learn_rf":
+        result = await hass.config_entries.subentries.async_configure(
+            result["flow_id"], {"frequency": frequency} if frequency else {}
+        )
+    return result
 
 
 async def finish_learning(hass, result, steps):
@@ -210,6 +215,139 @@ async def test_cached_rf_frequency_falls_back_to_sweep(hass, remote_entry):
     assert learn.await_args_list[1].args[1] == 433.92
     assert result["step_id"] == "name"
     hass.config_entries.subentries.async_abort(result["flow_id"])
+
+
+async def test_entered_rf_frequency_skips_the_sweep(hass, remote_entry):
+    entry, device = remote_entry
+    device.check_data.return_value = RF_CODE
+    result = await finish_learning(
+        hass, await start_learning(hass, entry, "learn_rf", 315.0), ("press_rf",)
+    )
+    device.sweep_frequency.assert_not_called()
+    device.find_rf_packet.assert_awaited_once_with(315.0)
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"], {"name": "Gas fire", "test": False}
+    )
+    assert result["type"] == "create_entry"
+    assert next(iter(entry.subentries.values())).data["frequency"] == 315.0
+
+
+async def test_export_then_import_recreates_commands(hass, remote_entry):
+    entry, _ = remote_entry
+    area = ar.async_get(hass).async_create("Living room")
+    tv = await add_command(hass, entry)
+    hass.config_entries.async_update_subentry(
+        entry, tv, data={**tv.data, "area_id": area.id}
+    )
+    gate = await add_command(hass, entry, code_type="rf", frequency=433.92)
+    hass.config_entries.async_update_subentry(entry, gate, title="Gate")
+    await hass.async_block_till_done()
+
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    assert result["type"] == "menu"
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "export_commands"}
+    )
+    exported = result["data_schema"]({})["commands"]
+    assert "Living room" in exported and "433.92" in exported
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"commands": exported}
+    )
+    assert result["reason"] == "exported"
+
+    for subentry_id in list(entry.subentries):
+        hass.config_entries.async_remove_subentry(entry, subentry_id)
+    await hass.async_block_till_done()
+
+    async def import_text(text):
+        result = await hass.config_entries.options.async_init(entry.entry_id)
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"next_step_id": "import_commands"}
+        )
+        result = await hass.config_entries.options.async_configure(
+            result["flow_id"], {"commands": text}
+        )
+        await hass.async_block_till_done()
+        return result
+
+    result = await import_text(exported)
+    assert result["reason"] == "imported"
+    assert result["description_placeholders"] == {
+        "added": "2", "skipped": "0", "unsupported": "0"
+    }
+    imported = {s.title: dict(s.data) for s in entry.subentries.values()}
+    assert imported == {
+        "Power": {"code": IR_CODE.hex(), "code_type": "ir", "area_id": area.id, "frequency": None},
+        "Gate": {"code": IR_CODE.hex(), "code_type": "rf", "area_id": None, "frequency": 433.92},
+    }
+    registry = er.async_get(hass)
+    for subentry_id in entry.subentries:
+        assert registry.async_get_entity_id("button", DOMAIN, subentry_id)
+
+    result = await import_text(exported)
+    assert result["description_placeholders"] == {
+        "added": "0", "skipped": "2", "unsupported": "0"
+    }
+
+
+IMPORT_THREE = """
+commands:
+  - {name: One, type: ir, code: 26000400}
+  - {name: Two, type: ir, code: 26000401}
+  - {name: Gate, type: rf, frequency: 433.92, code: b2000400}
+"""
+
+
+async def import_into(hass, entry, text):
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "import_commands"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"commands": text}
+    )
+    await hass.async_block_till_done()
+    return result
+
+
+async def test_import_reloads_the_device_once(hass, remote_entry):
+    entry, device = remote_entry
+    device.auth.reset_mock()
+    result = await import_into(hass, entry, IMPORT_THREE)
+    assert result["description_placeholders"]["added"] == "3"
+    assert device.auth.await_count == 1
+    registry = er.async_get(hass)
+    assert all(
+        registry.async_get_entity_id("button", DOMAIN, sid) for sid in entry.subentries
+    )
+
+
+async def test_import_skips_rf_on_an_infrared_only_device(hass, remote_entry):
+    entry, _ = remote_entry
+    with patch.object(bl, "supports_rf", return_value=False):
+        result = await import_into(hass, entry, IMPORT_THREE)
+    assert result["description_placeholders"] == {
+        "added": "2", "skipped": "0", "unsupported": "1"
+    }
+    assert {s.data["code_type"] for s in entry.subentries.values()} == {"ir"}
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["not: [valid", "commands:\n  - name: X\n    type: ir\n    code: zz", "- just a list"],
+)
+async def test_import_rejects_invalid_text(hass, remote_entry, text):
+    entry, _ = remote_entry
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"next_step_id": "import_commands"}
+    )
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"], {"commands": text}
+    )
+    assert result["type"] == "form"
+    assert result["errors"] == {"base": "invalid_import"}
+    assert not entry.subentries
 
 
 @pytest.mark.parametrize(
